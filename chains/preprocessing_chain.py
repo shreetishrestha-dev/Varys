@@ -1,9 +1,8 @@
 from langchain_core.runnables import RunnableSequence, RunnableParallel, RunnableLambda
 from langchain_core.prompts import PromptTemplate
-from langchain_openai import ChatOpenAI
-from config import LLM_MODEL
+from services.llm import get_llm
 
-llm = ChatOpenAI(model=LLM_MODEL, temperature=0)
+llm = get_llm("pipeline", temperature=0)
 
 def load_prompt(path):
     with open(path, "r") as f:

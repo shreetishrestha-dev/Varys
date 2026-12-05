@@ -1,5 +1,5 @@
 from services.rag.retriever import get_company_retriever
-from langchain_community.chat_models import ChatOpenAI
+from services.llm import get_llm
 from langchain.chains import RetrievalQA
 from sqlalchemy.orm import Session
 from services.db_setup import engine
@@ -7,7 +7,13 @@ from models.chat_sessions import ChatSession
 from langchain.chains import ConversationalRetrievalChain
 from langchain.memory import ConversationBufferMemory
 from langchain.schema import HumanMessage, AIMessage
-from config import LLM_MODEL
+from langchain_core.prompts import PromptTemplate
+
+
+def _load_prompt(path: str, company: str) -> PromptTemplate:
+    with open(path, "r") as f:
+        return PromptTemplate.from_template(f.read()).partial(company=company)
+
 
 def get_rag_response(company: str, query: str, session_id: str = "default") -> str:
     # 1. Load history from DB
@@ -27,13 +33,17 @@ def get_rag_response(company: str, query: str, session_id: str = "default") -> s
 
     # 4. Load retriever and LLM
     retriever = get_company_retriever(company)
-    llm = ChatOpenAI(model=LLM_MODEL, temperature=0)
+    llm = get_llm("chat", temperature=0)
 
-    # 5. Construct chain with memory
+    # 5. Construct chain with memory. Both prompts name the company: the selected company is
+    # implicit in the UI ("What are the main complaints?"), and the retrieved posts often
+    # discuss other companies, so without it the model summarizes whichever companies appear.
     qa = ConversationalRetrievalChain.from_llm(
         llm=llm,
         retriever=retriever,
         memory=memory,
+        condense_question_prompt=_load_prompt("prompts/rag_condense_prompt.txt", company),
+        combine_docs_chain_kwargs={"prompt": _load_prompt("prompts/rag_qa_prompt.txt", company)},
         return_source_documents=False  # Optional
     )
 

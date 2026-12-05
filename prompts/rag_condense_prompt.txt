@@ -1,0 +1,7 @@
+The user is researching the company {company}. Given the conversation below and a follow-up question, rewrite the follow-up as one standalone question about {company}, in the same language as the follow-up. Return only the question.
+
+Conversation:
+{chat_history}
+
+Follow-up question: {question}
+Standalone question:

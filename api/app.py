@@ -10,6 +10,7 @@ from models.companies import Company
 from tools.retrieve_mentions_tool import retrieve_mentions
 
 from services.rag.chat import get_rag_response, get_memory
+from services.llm import is_rate_limit_error
 from services.db_setup import engine
 from services.companies import get_company_status, set_company_status
 
@@ -20,6 +21,7 @@ from config import DB_CONNECTION_URL
 
 import subprocess
 import os
+import sys
 import time
 
 from config import DB_CONNECTION_URL
@@ -81,14 +83,34 @@ def mention_type_breakdown(company: str):
         result = conn.execute(text(query), {"company": company}).fetchall()
         return [{"type": row[0], "count": row[1]} for row in result]
     
-@app.post("/chat")
+@app.post("/chat", responses={503: {"description": "The LLM provider is rate-limiting us; retry later"}})
 def chat_with_rag(input: ChatInput):
-    answer = get_rag_response(
-        company=input.company,
-        query=input.query,
-        session_id=input.session_id
-    )
+    try:
+        answer = get_rag_response(
+            company=input.company,
+            query=input.query,
+            session_id=input.session_id
+        )
+    except Exception as e:
+        if not is_rate_limit_error(e):
+            raise
+        # Free-tier token/request limits: tell the user plainly instead of a bare 500.
+        retry_after = _retry_after_seconds(e)
+        when = f"in about {retry_after} seconds" if retry_after else "in a minute"
+        raise HTTPException(
+            status_code=503,
+            detail=f"The AI model is rate-limited right now (Groq free tier). Please try again {when}.",
+            headers={"Retry-After": str(retry_after or 60)},
+        )
     return {"answer": answer}
+
+
+def _retry_after_seconds(error: Exception) -> Optional[int]:
+    headers = getattr(getattr(error, "response", None), "headers", None) or {}
+    try:
+        return max(1, round(float(headers.get("retry-after"))))
+    except (TypeError, ValueError):
+        return None
 
 @app.get("/chat/history")
 def get_chat_history(company: str = Query(...), session_id: str = Query(...)):
@@ -121,20 +143,41 @@ def get_companies():
         return [row[0] for row in result]
     
 
-@app.post("/run-script")
+# Pipelines started by this API process, by company. Used to refuse a second run for a
+# company whose pipeline is still going (e.g. a double-clicked "check for new mentions").
+# In-memory on purpose: a crashed or restarted server can't leave a company locked.
+_running_pipelines: dict[str, subprocess.Popen] = {}
+
+@app.post("/run-script", responses={
+    409: {"description": "A pipeline for this company is already running"},
+    500: {"description": "The pipeline process could not be started"},
+})
 def run_company_script(request: ScriptRunRequest):
+    """Run the pipeline for a company. Works for new and existing companies: the pipeline
+    takes the diff against the DB, so a re-run only enriches and inserts new mentions."""
+    running = _running_pipelines.get(request.company)
+    if running and running.poll() is None:
+        raise HTTPException(status_code=409, detail=f"A pipeline for '{request.company}' is already running.")
+
     try:
         log_dir = "logs"
         os.makedirs(log_dir, exist_ok=True)
         filename = f"{request.company}_{int(time.time())}.log"
-        log_file = os.path.join(log_dir, f"{request.company}_{int(time.time())}.log")
+        log_file = os.path.join(log_dir, filename)
 
-        command = ["python", "main.py", request.company, f"--limit={request.limit}", f"--log-file={filename}"]
+        command = [sys.executable, "main.py", request.company, f"--limit={request.limit}", f"--log-file={filename}"]
         if request.all_steps:
             command.append("--all")
 
+        # Unbuffered: with stdout redirected to a file, Python would otherwise hold prints back
+        # (~8 KB at a time), and the monitor's log panel would look frozen during long steps.
+        env = {**os.environ, "PYTHONUNBUFFERED": "1"}
         with open(log_file, "w") as f:
-            process = subprocess.Popen(command, stdout=f, stderr=subprocess.STDOUT, text=True)
+            process = subprocess.Popen(command, stdout=f, stderr=subprocess.STDOUT, text=True, env=env)
+        _running_pipelines[request.company] = process
+        # main.py sets this too, but only after its imports load (a few seconds). Until then a
+        # re-run company would still read "Completed" and not show up as active in the monitor.
+        set_company_status(request.company, "Started", log_file=filename)
 
         return {
             "command": " ".join(command),
@@ -201,7 +244,7 @@ def get_active_processes():
     query = """
         SELECT name, status, updated_at, log_file
         FROM companies
-        WHERE status NOT IN ('Completed', 'Failed')
+        WHERE status <> 'Failed' AND status NOT LIKE 'Completed%'  -- incl. "Completed with N items left"
         ORDER BY updated_at DESC
     """
     with engine.connect() as conn:

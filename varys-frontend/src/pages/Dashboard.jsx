@@ -20,6 +20,7 @@ import DataView from "../components/DataView";
 import Visualizations from "../components/Visualizations";
 import ChatInterface from "../components/ChatInterface";
 import ProcessingMonitor from "../components/ProcessingMonitor";
+import RescrapeButton from "../components/RescrapeButton";
 import DashboardHome from "../views/DashboardHome";
 import {
   Building2,
@@ -70,10 +71,18 @@ export default function Dashboard() {
             Intelligence Dashboard
           </h2>
           {activeTab !== "add-company" && activeTab !== "monitor" && (
-            <CompanySelector
-              selectedCompany={selectedCompany}
-              onCompanyChange={setSelectedCompany}
-            />
+            <div className="flex items-start gap-2">
+              {selectedCompany && (
+                <RescrapeButton
+                  company={selectedCompany}
+                  onStarted={() => setActiveTab("monitor")}
+                />
+              )}
+              <CompanySelector
+                selectedCompany={selectedCompany}
+                onCompanyChange={setSelectedCompany}
+              />
+            </div>
           )}
         </div>
 

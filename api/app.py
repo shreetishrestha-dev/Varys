@@ -10,7 +10,7 @@ from models.companies import Company
 from tools.retrieve_mentions_tool import retrieve_mentions
 
 from services.rag.chat import get_rag_response, get_memory
-from services.llm import is_rate_limit_error
+from services.llm import is_rate_limit_error, retry_after_seconds
 from services.db_setup import engine
 from services.companies import get_company_status, set_company_status
 
@@ -94,8 +94,9 @@ def chat_with_rag(input: ChatInput):
     except Exception as e:
         if not is_rate_limit_error(e):
             raise
-        # Free-tier token/request limits: tell the user plainly instead of a bare 500.
-        retry_after = _retry_after_seconds(e)
+        # Free-tier token/request limits: tell the user plainly instead of a bare 500. With the
+        # default LLM_FALLBACK=ollama this only happens if the fallback is turned off.
+        retry_after = retry_after_seconds(e)
         when = f"in about {retry_after} seconds" if retry_after else "in a minute"
         raise HTTPException(
             status_code=503,
@@ -103,14 +104,6 @@ def chat_with_rag(input: ChatInput):
             headers={"Retry-After": str(retry_after or 60)},
         )
     return {"answer": answer}
-
-
-def _retry_after_seconds(error: Exception) -> Optional[int]:
-    headers = getattr(getattr(error, "response", None), "headers", None) or {}
-    try:
-        return max(1, round(float(headers.get("retry-after"))))
-    except (TypeError, ValueError):
-        return None
 
 @app.get("/chat/history")
 def get_chat_history(company: str = Query(...), session_id: str = Query(...)):

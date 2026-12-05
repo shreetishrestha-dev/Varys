@@ -16,6 +16,13 @@ GROQ_PIPELINE_MODEL = os.getenv("GROQ_PIPELINE_MODEL", "qwen/qwen3.8-27b")  # pr
 
 OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen2.5:7b-instruct")
+# Ollama's default context window (4K tokens on a 16 GB machine) is smaller than a RAG prompt
+# with 12 retrieved chunks, and Ollama silently drops the start of a prompt that doesn't fit.
+OLLAMA_NUM_CTX = int(os.getenv("OLLAMA_NUM_CTX", "16384"))
+
+# LLM_FALLBACK: "ollama" | "none". With Groq, a call Groq refuses over a rate/usage limit is
+# answered by local Ollama (OLLAMA_MODEL) instead of failing. See services/llm.py.
+LLM_FALLBACK = os.getenv("LLM_FALLBACK", "ollama").lower()
 
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
 LLM_MODEL = os.getenv("GPT_MODEL", "gpt-4.1-nano")  # only used when LLM_PROVIDER=openai

@@ -1,9 +1,9 @@
 const API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL || "http://localhost:8000";
 // Fetch companies from the backend
-export const fetchCompanies = async () => {
+export const fetchCompanies = async ({ signal, throwOnError = false } = {}) => {
   try {
-    const response = await fetch(`${API_BASE_URL}/companies`);
+    const response = await fetch(`${API_BASE_URL}/companies`, { signal });
     if (!response.ok) throw new Error("Failed to fetch companies");
     const companies = await response.json();
 
@@ -13,6 +13,8 @@ export const fetchCompanies = async () => {
       name: company,
     }));
   } catch (error) {
+    // Only the picker distinguishes a failed request from an empty list.
+    if (throwOnError) throw error;
     console.error("Error fetching companies:", error);
     return [];
   }

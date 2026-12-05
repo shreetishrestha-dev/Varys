@@ -6,7 +6,7 @@ from services.populate_mentions_agentically import populate_mentions
 from services.rag.retriever import get_company_retriever
 from services.embed_mentions_from_db import build_vectorstore_from_db
 from services.db_setup import setup_tables
-from services.companies import set_company_status
+from services.companies import set_company_status, completed_status
 
 setup_tables()
 
@@ -27,6 +27,9 @@ args = parser.parse_args()
 
 run_all = args.all
 
+# Mentions that failed to enrich or insert this run; they are retried on the next run.
+items_left = 0
+
 try:
     set_company_status(args.company, "Started", log_file=args.log_file)
     if args.scrape or run_all:
@@ -38,11 +41,11 @@ try:
     set_company_status(args.company, "Info Gathering Completed")
 
     if args.preprocess or run_all:
-        preprocess_mentions(company=args.company)
+        items_left += preprocess_mentions(company=args.company)
     set_company_status(args.company, "Preprocessing Completed")
 
     if args.populate_agent or run_all:
-        populate_mentions(company=args.company)
+        items_left += populate_mentions(company=args.company)
     set_company_status(args.company, "DB Population Completed")
 
     if args.embed or run_all:
@@ -54,9 +57,14 @@ try:
         print("✅ Retriever ready for use")
     set_company_status(args.company, "RAG Retriever Ready")
 
-    print(f"✅ Pipeline completed for {args.company}")
-    set_company_status(args.company, "Completed")
+    final_status = completed_status(items_left)
+    if items_left:
+        print(f"⚠️ Pipeline finished for {args.company} with {items_left} mention(s) left; re-run to finish them")
+    else:
+        print(f"✅ Pipeline completed for {args.company}")
+    set_company_status(args.company, final_status)
 except Exception as e:
     print(f"❌ Error occurred: {e}")
-    set_company_status(args.company, "Failed", log_file=str(e))
+    # Keep log_file pointing at the run's log (the monitor loads it); the error is printed there.
+    set_company_status(args.company, "Failed")
     raise e

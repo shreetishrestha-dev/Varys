@@ -32,6 +32,15 @@ cd ../varys-frontend
 npm install
 ```
 
+### 4. LLM, embeddings and database
+
+The app no longer needs an OpenAI key.
+
+- **LLM**: set `GROQ_API_KEY` in `.env` to use Groq (`GROQ_MODEL` for chat, default `openai/gpt-oss-120b`; `GROQ_PIPELINE_MODEL` for the ingestion pipeline, default `qwen/qwen3.8-27b`). Without a key it uses local Ollama (`OLLAMA_MODEL`, default `qwen2.5:7b-instruct`). With a key, Ollama is also the fallback when Groq rate-limits a call (`LLM_FALLBACK=none` turns that off), so keep `ollama serve` running.
+- **Embeddings**: always local, via Ollama `nomic-embed-text`. Run `ollama pull nomic-embed-text qwen2.5:7b-instruct` once, and keep `ollama serve` running.
+- **Database**: local Postgres. Run `brew install postgresql@17 && brew services start postgresql@17 && createdb varys`, then set `DB_CONNECTION_URL="postgresql://localhost:5432/varys"`.
+- **Restore data**: `python -m scripts.seed_db_from_json` loads `data/processed/enriched_mentions_*.json` into the DB and builds the vector stores.
+
 ## Running the Application
 
 ### 1. Start the Backend

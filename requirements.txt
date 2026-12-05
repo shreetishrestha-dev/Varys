@@ -24,3 +24,9 @@ pytest
 psycopg2
 langchain_community
 faiss-cpu
+langchain-openai
+langchain-groq<0.4
+langchain-ollama<0.4
+langchain-text-splitters
+langsmith
+praw

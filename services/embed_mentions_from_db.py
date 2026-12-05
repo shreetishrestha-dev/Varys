@@ -4,12 +4,8 @@ from sqlalchemy import text as sql_text
 from services.db_setup import engine
 from langchain_core.documents import Document
 from langchain_community.vectorstores import FAISS
-
-# Updated import to address LangChain deprecation warning
-try:
-    from langchain_openai import OpenAIEmbeddings
-except ImportError:
-    from langchain_community.embeddings import OpenAIEmbeddings
+from langchain_text_splitters import RecursiveCharacterTextSplitter
+from services.llm import get_embeddings
 
 def build_vectorstore_from_db(company):
     with engine.connect() as conn:
@@ -42,11 +38,16 @@ def build_vectorstore_from_db(company):
         print(f"⚠️ No documents found for {company}. Skipping vectorstore creation.")
         return
 
-    embeddings = OpenAIEmbeddings(model="text-embedding-ada-002")
-    vectorstore = FAISS.from_documents(docs, embeddings)
+    # Local embedding models have short context windows (nomic-embed-text: 2048 tokens) and
+    # some Reddit posts are far longer, so split long mentions; each chunk keeps the metadata.
+    splitter = RecursiveCharacterTextSplitter(chunk_size=2000, chunk_overlap=200)
+    chunks = splitter.split_documents(docs)
+
+    embeddings = get_embeddings()
+    vectorstore = FAISS.from_documents(chunks, embeddings)
     vectorstore.save_local(f"vectorstores/{company.lower()}_mentions")
 
-    print(f"✅ Saved vector store for {company} ({len(docs)} documents)")
+    print(f"✅ Saved vector store for {company} ({len(docs)} documents, {len(chunks)} chunks)")
 
 if __name__ == "__main__":
     import sys

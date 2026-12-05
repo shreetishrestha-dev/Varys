@@ -18,18 +18,24 @@ export const fetchCompanies = async () => {
   }
 };
 
-// Check if company exists in database
-export const checkCompanyExists = async (companyName) => {
+// Find an existing company by case-insensitive name; returns its stored name or null.
+// Re-runs must use the stored spelling, or "leapfrog" would become a second company.
+export const findExistingCompany = async (companyName) => {
   try {
     const companies = await fetchCompanies();
-    return companies.some(
+    const match = companies.find(
       (company) => company.name.toLowerCase() === companyName.toLowerCase()
     );
+    return match ? match.name : null;
   } catch (error) {
     console.error("Error checking company existence:", error);
-    return false;
+    return null;
   }
 };
+
+// Check if company exists in database
+export const checkCompanyExists = async (companyName) =>
+  (await findExistingCompany(companyName)) !== null;
 
 // Fetch mentions for a specific company
 export const fetchCompanyMentions = async (companyId, filters = {}) => {
@@ -99,7 +105,14 @@ export const fetchKeywords = async (company) => {
   }
 };
 
-// Process new company (run script)
+// Scrape limit (results per subreddit × keyword search) when re-running an existing company.
+// Reddit results come newest first, so a small limit still catches new posts while keeping
+// the scrape short; at 100 a re-run spent many minutes scraping mostly known posts.
+export const RERUN_SCRAPE_LIMIT = 25;
+
+// Run the pipeline for a company (run script). Works for new and existing companies: for an
+// existing one the backend only enriches and stores mentions it doesn't already have.
+// Throws an Error with `.status`; 409 means a run for this company is already in progress.
 export const processNewCompany = async (companyName, options = {}) => {
   try {
     const response = await fetch(`${API_BASE_URL}/run-script`, {
@@ -114,7 +127,12 @@ export const processNewCompany = async (companyName, options = {}) => {
       }),
     });
 
-    if (!response.ok) throw new Error("Failed to start processing");
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({}));
+      const error = new Error(body.detail || "Failed to start processing");
+      error.status = response.status;
+      throw error;
+    }
     const result = await response.json();
 
     return result;
@@ -153,7 +171,12 @@ export const sendChatMessage = async (message, sessionId, company) => {
       }),
     });
 
-    if (!response.ok) throw new Error("Failed to send message");
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({}));
+      const error = new Error(body.detail || "Failed to send message");
+      error.status = response.status;
+      throw error;
+    }
     const data = await response.json();
 
     return {

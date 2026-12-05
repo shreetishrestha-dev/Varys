@@ -14,6 +14,7 @@ import { ScrollArea } from "./ui/scroll-area";
 import { Avatar, AvatarFallback } from "./ui/avatar";
 import { Send, Bot, User, Sparkles } from "lucide-react";
 import { sendChatMessage, getChatHistory } from "../api/appApi";
+import MarkdownMessage from "./MarkdownMessage";
 
 export default function ChatInterface({ selectedCompany }) {
   const [messages, setMessages] = useState([]);
@@ -73,8 +74,11 @@ export default function ChatInterface({ selectedCompany }) {
       const errorMessage = {
         id: (Date.now() + 1).toString(),
         role: "assistant",
+        // 503 = the backend's LLM provider is rate-limited; its message says when to retry.
         content:
-          "Sorry, I encountered an error while processing your message. Please try again.",
+          error.status === 503
+            ? error.message
+            : "Sorry, I encountered an error while processing your message. Please try again.",
         timestamp: new Date(),
       };
       setMessages((prev) => [...prev, errorMessage]);
@@ -203,7 +207,11 @@ export default function ChatInterface({ selectedCompany }) {
                           : "bg-muted border rounded-tl-md"
                       }`}
                     >
-                      <p className="whitespace-pre-wrap">{message.content}</p>
+                      {message.role === "user" ? (
+                        <p className="whitespace-pre-wrap">{message.content}</p>
+                      ) : (
+                        <MarkdownMessage content={message.content} />
+                      )}
                     </div>
                   </div>
                 </div>

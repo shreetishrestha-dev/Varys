@@ -26,9 +26,15 @@ import {
   ArrowRight,
   CheckCircle,
   Monitor,
+  RefreshCw,
   X,
 } from "lucide-react";
-import { processNewCompany, checkCompanyExists } from "../api/appApi";
+import {
+  processNewCompany,
+  checkCompanyExists,
+  findExistingCompany,
+  RERUN_SCRAPE_LIMIT,
+} from "../api/appApi";
 
 export default function AddCompanyForm({
   onCompanySelect,
@@ -40,6 +46,8 @@ export default function AddCompanyForm({
   const [isCheckingExistence, setIsCheckingExistence] = useState(false);
   const [error, setError] = useState("");
   const [companyExists, setCompanyExists] = useState(false);
+  // Stored spelling of the matching company ("leapfrog" typed -> "Leapfrog")
+  const [existingCompanyName, setExistingCompanyName] = useState(null);
   const [limit, setLimit] = useState(100);
   const [showSuccessModal, setShowSuccessModal] = useState(false);
   const [processedCompanyName, setProcessedCompanyName] = useState("");
@@ -66,19 +74,60 @@ export default function AddCompanyForm({
       checkExistenceTimeoutRef.current = setTimeout(async () => {
         setIsCheckingExistence(true);
         try {
-          const exists = await checkCompanyExists(companyName.trim());
-          setCompanyExists(exists);
+          const existing = await findExistingCompany(companyName.trim());
+          setExistingCompanyName(existing);
+          setCompanyExists(existing !== null);
         } catch (error) {
           console.error("Error checking company existence:", error);
+          setExistingCompanyName(null);
           setCompanyExists(false);
         } finally {
           setIsCheckingExistence(false);
         }
       }, 500); // Debounce for 500ms
     } else {
+      setExistingCompanyName(null);
       setCompanyExists(false);
     }
   }, [companyName]);
+
+  // Start the pipeline and show the success modal. Shared by "Begin Monitoring" (new company)
+  // and "Check for new mentions" (existing company; the backend only processes the diff).
+  const startRun = async (name, runLimit) => {
+    const result = await processNewCompany(name, {
+      limit: runLimit,
+      allSteps: true,
+    });
+
+    // Store the processed company name for the modal
+    setProcessedCompanyName(name);
+
+    // Clear form
+    setCompanyName("");
+    setLimit(100);
+    setCompanyExists(false);
+    setExistingCompanyName(null);
+
+    // Notify parent component if callback provided
+    if (onProcessStarted) {
+      onProcessStarted(name, result);
+    }
+
+    // Show success modal (do not auto-redirect)
+    setShowSuccessModal(true);
+  };
+
+  const handleRescrapeExisting = async () => {
+    setIsProcessing(true);
+    setError("");
+    try {
+      await startRun(existingCompanyName || companyName.trim(), RERUN_SCRAPE_LIMIT);
+    } catch (err) {
+      setError(err.message || "Failed to start processing");
+    } finally {
+      setIsProcessing(false);
+    }
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -99,27 +148,7 @@ export default function AddCompanyForm({
         return;
       }
 
-      // Start the processing
-      const result = await processNewCompany(companyName, {
-        limit,
-        allSteps: true,
-      });
-
-      // Store the processed company name for the modal
-      setProcessedCompanyName(companyName);
-
-      // Clear form
-      setCompanyName("");
-      setLimit(100);
-      setCompanyExists(false);
-
-      // Notify parent component if callback provided
-      if (onProcessStarted) {
-        onProcessStarted(companyName, result);
-      }
-
-      // Show success modal (do not auto-redirect)
-      setShowSuccessModal(true);
+      await startRun(companyName, limit);
     } catch (err) {
       setError(err.message || "Failed to start processing");
     } finally {
@@ -129,7 +158,7 @@ export default function AddCompanyForm({
 
   const handleViewExistingCompany = () => {
     if (onCompanySelect && onTabChange) {
-      onCompanySelect(companyName.trim());
+      onCompanySelect(existingCompanyName || companyName.trim());
       onTabChange("overview");
     }
   };
@@ -207,24 +236,43 @@ export default function AddCompanyForm({
                     <Building2 className="h-4 w-4 text-amber-600" />
                     <div>
                       <p className="text-sm font-medium text-amber-800">
-                        Company "{companyName}" already exists in the database
+                        Company "{existingCompanyName || companyName}" already
+                        exists in the database
                       </p>
                       <p className="text-xs text-amber-700">
-                        You can view the existing data or choose a different
-                        company to monitor.
+                        View the existing data, or scrape Reddit again (the{" "}
+                        {RERUN_SCRAPE_LIMIT} newest results per search). Only
+                        mentions that aren't stored yet will be processed.
                       </p>
                     </div>
                   </div>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={handleViewExistingCompany}
-                    className="border-amber-300 text-amber-700 hover:bg-amber-100 bg-transparent"
-                  >
-                    View Data
-                    <ArrowRight className="ml-1 h-3 w-3" />
-                  </Button>
+                  <div className="flex shrink-0 gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={handleRescrapeExisting}
+                      disabled={isProcessing}
+                      className="border-amber-300 text-amber-700 hover:bg-amber-100 bg-transparent"
+                    >
+                      {isProcessing ? (
+                        <Loader2 className="mr-1 h-3 w-3 animate-spin" />
+                      ) : (
+                        <RefreshCw className="mr-1 h-3 w-3" />
+                      )}
+                      Check for new mentions
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={handleViewExistingCompany}
+                      className="border-amber-300 text-amber-700 hover:bg-amber-100 bg-transparent"
+                    >
+                      View Data
+                      <ArrowRight className="ml-1 h-3 w-3" />
+                    </Button>
+                  </div>
                 </div>
               )}
 

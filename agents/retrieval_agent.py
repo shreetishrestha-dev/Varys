@@ -1,22 +1,18 @@
-from langchain.agents import Tool, AgentExecutor, create_openai_functions_agent
-from langchain_openai import ChatOpenAI
-from langchain_core.prompts import PromptTemplate
+from langchain.agents import AgentExecutor, create_tool_calling_agent
+from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 from tools.retrieve_mentions_tool import retrieve_mentions
-from config import LLM_MODEL
+from services.llm import get_llm
 
-llm = ChatOpenAI(model=LLM_MODEL, temperature=0)
+llm = get_llm("chat", temperature=0)
 
 tools = [retrieve_mentions]
 
-prompt = PromptTemplate.from_template("""
-Use the tool to retrieve relevant mentions from the company review database.
+prompt = ChatPromptTemplate.from_messages([
+    ("human", "Use the tool to retrieve relevant mentions from the company review database.\n\n{input}"),
+    MessagesPlaceholder("agent_scratchpad"),
+])
 
-{input}
-
-{agent_scratchpad}
-""")
-
-agent = create_openai_functions_agent(
+agent = create_tool_calling_agent(
     llm=llm,
     tools=tools,
     prompt=prompt

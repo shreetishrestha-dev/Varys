@@ -37,82 +37,15 @@ import {
   getLogFile,
   checkCompanyStatus,
 } from "../api/appApi";
+import {
+  PIPELINE_TASKS,
+  getStepStatus,
+  getCurrentProgress,
+  getItemsLeft,
+  isRunFinished,
+} from "../lib/pipelineStatus";
 
-const STATUS_STEPS = [
-  { id: "preparing", name: "Preparing", status: "preparing", progress: 5 },
 
-  { id: "started", name: "Started", status: "Started", progress: 10 },
-
-  {
-    id: "scraping",
-
-    name: "Scraping Completed",
-
-    status: "Scraping Completed",
-
-    progress: 15,
-  },
-
-  {
-    id: "gathering",
-
-    name: "Info Gathering Completed",
-
-    status: "Info Gathering Completed",
-
-    progress: 35,
-  },
-
-  {
-    id: "preprocessing",
-
-    name: "Preprocessing Completed",
-
-    status: "Preprocessing Completed",
-
-    progress: 55,
-  },
-
-  {
-    id: "population",
-
-    name: "DB Population Completed",
-
-    status: "DB Population Completed",
-
-    progress: 75,
-  },
-
-  {
-    id: "embedding",
-
-    name: "Embedding Completed",
-
-    status: "Embedding Completed",
-
-    progress: 95,
-  },
-
-  {
-    id: "rag",
-
-    name: "RAG Retriever Ready",
-
-    status: "RAG Retriever Ready",
-
-    progress: 100,
-  },
-
-  {
-    id: "completed",
-
-    name: "Completed",
-
-    status: "Completed",
-
-    progress: 100,
-  },
-];
 
 export default function ProcessingMonitor({
   selectedCompany,
@@ -283,7 +216,7 @@ export default function ProcessingMonitor({
               return {
                 ...process,
                 currentStatus: statusResponse.status,
-                isCompleted: statusResponse.status === "RAG Retriever Ready",
+                isCompleted: isRunFinished(statusResponse.status),
                 lastUpdated: Date.now(),
               };
             } catch (error) {
@@ -454,33 +387,9 @@ export default function ProcessingMonitor({
     handleProcessSelection(process.company);
   };
 
-  const getStepStatus = (step, currentStatus) => {
-    if (!currentStatus) return "pending";
-    if (currentStatus === "RAG Retriever Ready") {
-      return "completed";
-    }
-    const currentIndex = STATUS_STEPS.findIndex(
-      (s) => s.status === currentStatus
-    );
-    const stepIndex = STATUS_STEPS.findIndex((s) => s.id === step.id);
-    if (currentStatus === "RAG Retriever Ready") {
-      return "completed";
-    }
-    if (stepIndex < currentIndex + 1) return "completed";
-
-    if (stepIndex === currentIndex + 1) return "processing";
-    return "pending";
-  };
-
-  const getCurrentProgress = (currentStatus) => {
-    if (!currentStatus) return 0;
-    if (currentStatus === "Completed") return 100;
-    const currentStep = STATUS_STEPS.find((s) => s.status === currentStatus);
-    return currentStep ? currentStep.progress : 0;
-  };
-
   const getStatusColor = (status) => {
-    if (status === "RAG Retriever Ready") return "bg-green-100 text-green-800";
+    if (getItemsLeft(status) > 0) return "bg-amber-100 text-amber-800";
+    if (isRunFinished(status)) return "bg-green-100 text-green-800";
 
     if (status === "unknown") return "bg-red-100 text-red-800";
 
@@ -590,7 +499,7 @@ export default function ProcessingMonitor({
         const updatedProcess = {
           ...selectedProcess,
           currentStatus: statusResponse.status,
-          isCompleted: statusResponse.status === "RAG Retriever Ready",
+          isCompleted: isRunFinished(statusResponse.status),
           lastUpdated: Date.now(),
         };
 
@@ -810,19 +719,35 @@ export default function ProcessingMonitor({
                   <span className="font-medium text-foreground">
                     {latestProcess.currentStatus || "Unknown"}
                   </span>
-                  {latestProcess.isCompleted && (
+                  {latestProcess.isCompleted &&
+                    (getItemsLeft(latestProcess.currentStatus) > 0 ? (
+                      <Badge
+                        className="ml-2 bg-amber-100 text-amber-800"
+                        variant="secondary"
+                      >
+                        Re-run to finish them
+                      </Badge>
+                    ) : (
+                      <Badge
+                        className="ml-2 bg-green-100 text-green-800"
+                        variant="secondary"
+                      >
+                        Complete
+                      </Badge>
+                    ))}
+                  {latestProcess.currentStatus === "Failed" && (
                     <Badge
-                      className="ml-2 bg-green-100 text-green-800"
+                      className="ml-2 bg-red-100 text-red-800"
                       variant="secondary"
                     >
-                      Complete
+                      Failed: see the log for the error
                     </Badge>
                   )}
                 </p>
               </div>
 
               <div className="space-y-3">
-                {STATUS_STEPS.map((step) => {
+                {PIPELINE_TASKS.map((step) => {
                   const stepStatus = getStepStatus(
                     step,
 
